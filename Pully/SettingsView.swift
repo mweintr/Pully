@@ -176,7 +176,7 @@ struct SettingsView: View {
                 Toggle("Open the pull request in my browser", isOn: $openPR)
                     .disabled(autoMerge)
                 Toggle("Merge the pull request right away", isOn: $autoMerge)
-                Text("Push puts your changes on a new branch and opens a pull request into the base branch. With “Merge right away,” Pully squash-merges it at once and returns you to the base branch.")
+                Text("Push sends your changes to a new branch on GitHub and opens a pull request into the base branch. Your folder stays on the base branch. With “Merge right away,” Pully squash-merges the pull request at once and brings your folder up to date.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)

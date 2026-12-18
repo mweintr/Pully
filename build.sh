@@ -9,6 +9,7 @@ xcodebuild \
   -project Pully.xcodeproj \
   -scheme Pully \
   -configuration Release \
+  -destination "generic/platform=macOS" \
   -derivedDataPath build \
   -quiet \
   build

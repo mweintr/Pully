@@ -101,7 +101,7 @@ struct SettingsView: View {
     @AppStorage(Prefs.cloneURLKey) private var cloneURL = ""
     @AppStorage(Prefs.localPathKey) private var localPath = ""
     @AppStorage(Prefs.baseBranchKey) private var baseBranch = "main"
-    @AppStorage(Prefs.autoMergeKey) private var autoMerge = false
+    @AppStorage(Prefs.autoMergeKey) private var autoMerge = true
     @AppStorage(Prefs.openPRKey) private var openPR = true
 
     @State private var token = Keychain.read() ?? ""

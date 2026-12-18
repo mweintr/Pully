@@ -25,7 +25,7 @@ enum Prefs {
         return value.isEmpty ? "main" : value
     }
 
-    static var autoMerge: Bool { defaults.object(forKey: autoMergeKey) as? Bool ?? false }
+    static var autoMerge: Bool { defaults.object(forKey: autoMergeKey) as? Bool ?? true }
 
     static var openPRInBrowser: Bool { defaults.object(forKey: openPRKey) as? Bool ?? true }
 

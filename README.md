@@ -5,7 +5,7 @@ A tiny Mac menu bar app that pulls and pushes one GitHub repository for you.
 | Menu item | What it does |
 |-----------|--------------|
 | **Pull** (⌘L) | Fetches and fast-forwards your local clone to the latest base branch (usually `main`). Uncommitted edits are stashed and reapplied automatically. |
-| **Push…** (⌘P) | Asks for a commit message, puts every changed file on a new `pully/…` branch, pushes it, and opens a pull request into the base branch. |
+| **Push…** (⌘P) | Asks for a commit message, puts every changed file on a new `pully/…` branch, pushes it, opens a pull request into the base branch, and (by default) merges it right away. |
 | **Settings…** (⌘,) | Choose the repository (from a drop-down of all your GitHub repositories), its local folder, the base branch, and a few options. |
 
 ## Requirements
@@ -50,11 +50,13 @@ Turn on **Launch Pully at login** if you want it there every morning.
 
 Push never commits straight to `main`. Each push goes to a branch named like `pully/studio-imac-20261218-093012`, and Pully opens a pull request for it.
 
-- **Pushing again while that pull request is still open** adds a new commit to the same branch, so the pull request just grows.
-- **Pulling after the pull request is merged** (on GitHub or anywhere else) switches you back to `main`, brings it up to date, carries over any edits you've made since, and deletes the finished local branch.
-- **Pulling while the pull request is still open** merges the latest `main` into your branch so you stay current.
+By default, **Merge the pull request right away** is on. Pully squash-merges each pull request as soon as it opens, deletes the branch, and leaves you on an up-to-date `main`. A Push from one Mac followed by a Pull on another then behaves like a plain `git push` / `git pull`, and every change still has a pull request on GitHub as a record.
 
-If you'd rather skip reviewing pull requests, turn on **Merge the pull request right away**. Pully then squash-merges each pull request as soon as it opens, deletes the branch, and leaves you on an up-to-date `main`, so a Push from one Mac followed by a Pull on another behaves like a plain `git push` / `git pull`.
+If you turn that setting off, pull requests stay open for you to review and merge on GitHub:
+
+- **Pushing again while that pull request is still open** adds a new commit to the same branch, so the pull request just grows.
+- **Pulling after the pull request is merged** switches you back to `main`, brings it up to date, carries over any edits you've made since, and deletes the finished local branch.
+- **Pulling while the pull request is still open** merges the latest `main` into your branch so you stay current.
 
 ## Notes
 

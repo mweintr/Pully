@@ -28,28 +28,27 @@ enum Operations {
         try await git.network(["fetch", "--prune", "origin"])
         let current = try await git.currentBranch()
 
-        if current == ctx.base {
-            try await git.network(["pull", "--ff-only", "--autostash", "origin", ctx.base])
-            return try await summary(git: git, since: before, branch: ctx.base)
-        }
-
         if current.hasPrefix(Prefs.branchPrefix) {
+            // Left over from an earlier version of Pully, which switched branches on Push.
             let pr = try await GitHub.pullRequest(repo: ctx.repo, branch: current)
             if let pr, pr.isOpen {
-                // The pull request is still under way: bring the latest base into it.
-                try await git.run(["merge", "--autostash", "--no-edit", "origin/\(ctx.base)"])
-                return "Still on \(current) (pull request #\(pr.number) is open). Merged the latest \(ctx.base) into it."
+                await open(pr.htmlUrl)
+                return "You're on \(current), and pull request #\(pr.number) is still open. Merge or close it on GitHub, then Pull again to return to \(ctx.base)."
             }
-            // The pull request was merged or closed, so go home to the base branch.
             try await returnToBase(git: git, base: ctx.base, leaving: current)
-            let lead = pr.map { $0.isMerged ? "Pull request #\($0.number) was merged. " : "Pull request #\($0.number) was closed. " } ?? ""
             let status = try await summary(git: git, since: before, branch: ctx.base)
-            return lead + status
+            return "Back on \(ctx.base). " + status
         }
 
-        // Some other branch of the user's own: an ordinary pull.
-        try await git.network(["pull", "--autostash"])
-        return try await summary(git: git, since: before, branch: current)
+        if current != ctx.base {
+            // Some other branch of the user's own: an ordinary pull.
+            try await git.network(["pull", "--autostash"])
+            return try await summary(git: git, since: before, branch: current)
+        }
+
+        try await git.network(["pull", "--ff-only", "--autostash", "origin", ctx.base])
+        await forgetFinishedPullRequest(repo: ctx.repo)
+        return try await summary(git: git, since: before, branch: ctx.base)
     }
 
     private static func summary(git: Git, since before: String, branch: String) async throws -> String {
@@ -81,11 +80,26 @@ enum Operations {
         _ = try? await git.run(["branch", "-D", branch])
     }
 
+    /// Stops tracking the open pull request once it has been merged or closed.
+    private static func forgetFinishedPullRequest(repo: String) async {
+        guard let branch = Prefs.openPRBranch else { return }
+        if let pr = try? await GitHub.pullRequest(repo: repo, branch: branch), !pr.isOpen {
+            Prefs.openPRBranch = nil
+        }
+    }
+
     // MARK: Push
 
+    /// Pushes every changed file without ever leaving the base branch: the commit is
+    /// built straight from the working files and sent to a pully/ branch on GitHub.
     static func push() async throws -> String? {
         let ctx = try context()
         let git = ctx.git
+
+        let current = try await git.currentBranch()
+        guard current == ctx.base else {
+            throw PullyError.wrongBranch(current: current, base: ctx.base)
+        }
 
         let changes = try await git.changes()
         guard !changes.isEmpty else { return "Nothing to push: no files have changed." }
@@ -93,59 +107,82 @@ enum Operations {
         guard let message = await Dialogs.askForCommitMessage(changes: changes) else { return nil }
         let title = message.split(separator: "\n").first.map(String.init) ?? message
 
-        // Reuse a Pully branch whose pull request is still open; otherwise start fresh from base.
-        var current = try await git.currentBranch()
-        var openPR: PullRequest?
-        if current.hasPrefix(Prefs.branchPrefix) {
-            let pr = try await GitHub.pullRequest(repo: ctx.repo, branch: current)
-            if let pr, pr.isOpen {
-                openPR = pr
+        try await git.network(["fetch", "--prune", "origin"])
+
+        // With "merge right away" off, keep adding to the pull request that's still open.
+        var branch = newBranchName()
+        var parent = try await git.head()
+        var existing: PullRequest?
+        if let tracked = Prefs.openPRBranch {
+            if let pr = try await GitHub.pullRequest(repo: ctx.repo, branch: tracked), pr.isOpen,
+               let tip = try? await git.run(["rev-parse", "--verify", "refs/remotes/origin/\(tracked)"]) {
+                branch = tracked
+                parent = tip
+                existing = pr
             } else {
-                try await returnToBase(git: git, base: ctx.base, leaving: current)
-                current = ctx.base
+                Prefs.openPRBranch = nil
             }
         }
 
-        let branch: String
-        if openPR != nil {
-            branch = current
-        } else {
-            branch = newBranchName()
-            try await git.run(["switch", "-c", branch])
-        }
-
+        // Build the commit from the working files without moving HEAD off the base branch.
         try await git.run(["add", "--all"])
-        try await git.run(["commit", "-m", message])
-        try await git.network(["push", "--set-upstream", "origin", branch])
+        let tree = try await git.run(["write-tree"])
+        let parentTree = try await git.run(["rev-parse", "\(parent)^{tree}"])
+        guard tree != parentTree else {
+            if let existing { return "Nothing new to push: pull request #\(existing.number) already has these changes." }
+            return "Nothing to push: no files have changed."
+        }
+        let commit = try await git.run(["commit-tree", tree, "-p", parent, "-m", message])
+        try await git.network(["push", "origin", "\(commit):refs/heads/\(branch)"])
 
         let pr: PullRequest
-        if let openPR {
-            pr = openPR
+        if let existing {
+            pr = existing
         } else {
             pr = try await GitHub.createPullRequest(
                 repo: ctx.repo, head: branch, base: ctx.base, title: title,
                 body: "Pushed with Pully from \(computerName).")
         }
 
-        if Prefs.autoMerge {
-            do {
-                try await GitHub.mergePullRequest(repo: ctx.repo, number: pr.number, title: title)
-            } catch {
-                await open(pr.htmlUrl)
-                throw PullyError.api("Pull request #\(pr.number) was created but couldn't be merged. \(error.localizedDescription)")
-            }
-            try? await GitHub.deleteBranch(repo: ctx.repo, branch: branch)
-            try await git.run(["switch", ctx.base])
-            try await git.network(["pull", "--ff-only", "origin", ctx.base])
-            _ = try? await git.run(["branch", "-D", branch])
-            _ = try? await git.network(["fetch", "--prune", "origin"])
-            return "Pushed and merged pull request #\(pr.number) into \(ctx.base)."
+        guard Prefs.autoMerge else {
+            Prefs.openPRBranch = branch
+            if Prefs.openPRInBrowser { await open(pr.htmlUrl) }
+            return existing != nil
+                ? "Added your changes to pull request #\(pr.number)."
+                : "Opened pull request #\(pr.number) into \(ctx.base)."
         }
 
-        if Prefs.openPRInBrowser { await open(pr.htmlUrl) }
-        return openPR != nil
-            ? "Added your changes to pull request #\(pr.number)."
-            : "Opened pull request #\(pr.number) into \(ctx.base)."
+        do {
+            try await mergeWithRetry(repo: ctx.repo, number: pr.number, title: title)
+        } catch {
+            Prefs.openPRBranch = branch
+            await open(pr.htmlUrl)
+            throw PullyError.api("Pull request #\(pr.number) was created but couldn't be merged. \(error.localizedDescription)")
+        }
+        Prefs.openPRBranch = nil
+        try? await GitHub.deleteBranch(repo: ctx.repo, branch: branch)
+
+        // The merged commit holds exactly the edits already in the working files, so
+        // fast-forwarding main leaves the folder as it is, and clean.
+        try await git.network(["pull", "--ff-only", "--autostash", "origin", ctx.base])
+        _ = try? await git.network(["fetch", "--prune", "origin"])
+        return "Pushed and merged pull request #\(pr.number) into \(ctx.base)."
+    }
+
+    /// GitHub works out whether a new pull request can merge in the background, so
+    /// a merge right after creating one can be refused for a moment. Try a few times.
+    private static func mergeWithRetry(repo: String, number: Int, title: String) async throws {
+        var attempt = 0
+        while true {
+            do {
+                try await GitHub.mergePullRequest(repo: repo, number: number, title: title)
+                return
+            } catch {
+                attempt += 1
+                if attempt >= 5 { throw error }
+                try await Task.sleep(nanoseconds: 2_000_000_000)
+            }
+        }
     }
 
     // MARK: Helpers

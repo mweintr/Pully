@@ -142,6 +142,7 @@ enum PullyError: LocalizedError {
     case git(command: String, output: String)
     case api(String)
     case stashConflict(String)
+    case wrongBranch(current: String, base: String)
 
     var errorDescription: String? {
         switch self {
@@ -155,6 +156,8 @@ enum PullyError: LocalizedError {
             return "\(command) failed.\n\n\(output)"
         case .api(let message):
             return "GitHub said: \(message)"
+        case .wrongBranch(let current, let base):
+            return "Pully pushes from \(base), but this folder is on \(current). Choose Pull to get back to \(base), or switch branches in Terminal."
         case .stashConflict(let output):
             return "Your uncommitted changes couldn't be reapplied cleanly. They're saved in `git stash`; resolve them in Terminal.\n\n\(output)"
         }

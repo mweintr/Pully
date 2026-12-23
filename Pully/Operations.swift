@@ -1,6 +1,6 @@
 import AppKit
 
-/// The Pull and Push workflows. Each returns a short summary for the menu and a
+/// The Status, Pull, and Push workflows. Each returns a short summary for the menu and a
 /// notification, or nil if the user cancelled.
 enum Operations {
     private struct Context {
@@ -16,6 +16,60 @@ enum Operations {
             throw PullyError.notARepository(path)
         }
         return Context(repo: Prefs.repo, git: Git(directory: URL(fileURLWithPath: path)), base: Prefs.baseBranch)
+    }
+
+    // MARK: Status
+
+    /// Reports changed files and how the current branch compares with GitHub. Fetches
+    /// first so the comparison is current, but never touches the working files.
+    static func status() async throws -> String? {
+        let ctx = try context()
+        let git = ctx.git
+
+        // Being offline shouldn't hide the local half of the answer.
+        var fetched = true
+        do {
+            try await git.network(["fetch", "--prune", "origin"])
+        } catch {
+            fetched = false
+        }
+
+        let current = try await git.currentBranch()
+        let changes = try await git.changes()
+
+        var parts = [current == "HEAD" ? "Not on any branch" : "On \(current)"]
+        parts.append(changes.isEmpty
+            ? "no changed files"
+            : "\(changes.count) changed file\(changes.count == 1 ? "" : "s")")
+        if !fetched {
+            parts.append("couldn't reach GitHub to compare")
+        } else if current != "HEAD" {
+            parts.append(await comparison(git: git, branch: current))
+        }
+        let summary = parts.joined(separator: ", ") + "."
+
+        await Dialogs.showStatus(repo: ctx.repo, summary: summary, changes: changes)
+        return summary
+    }
+
+    /// How HEAD compares with the same branch on GitHub, such as "2 commits behind GitHub".
+    private static func comparison(git: Git, branch: String) async -> String {
+        // Prints "<commits only on GitHub>\t<commits only here>".
+        let range = "refs/remotes/origin/\(branch)...HEAD"
+        guard let output = try? await git.run(["rev-list", "--left-right", "--count", range]) else {
+            return "not on GitHub yet"
+        }
+        let counts = output.split(whereSeparator: \.isWhitespace).compactMap { Int($0) }
+        guard counts.count == 2 else { return "couldn't compare with GitHub" }
+        let (behind, ahead) = (counts[0], counts[1])
+        func commits(_ n: Int) -> String { "\(n) commit\(n == 1 ? "" : "s")" }
+
+        switch (behind, ahead) {
+        case (0, 0): return "up to date with GitHub"
+        case (_, 0): return "\(commits(behind)) behind GitHub"
+        case (0, _): return "\(commits(ahead)) ahead of GitHub"
+        default: return "\(commits(behind)) behind and \(commits(ahead)) ahead of GitHub"
+        }
     }
 
     // MARK: Pull

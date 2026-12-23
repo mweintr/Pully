@@ -4,6 +4,7 @@ A tiny Mac menu bar app that pulls and pushes one GitHub repository for you.
 
 | Menu item | What it does |
 |-----------|--------------|
+| **Status…** (⌘S) | Checks GitHub, then shows your current branch, your changed files, and how many commits you are behind or ahead. It never changes your files. |
 | **Pull** (⌘L) | Fetches and fast-forwards your local clone to the latest base branch (usually `main`). Uncommitted edits are stashed and reapplied automatically. |
 | **Push…** (⌘P) | Asks for a commit message, sends every changed file to a new `pully/…` branch on GitHub, opens a pull request into the base branch, and (by default) merges it right away. Your local clone stays on `main` throughout. |
 | **Settings…** (⌘,) | Choose the repository (from a drop-down of all your GitHub repositories), its local folder, the base branch, and a few options. |

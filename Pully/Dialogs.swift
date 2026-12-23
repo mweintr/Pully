@@ -9,10 +9,7 @@ enum Dialogs {
 
         let alert = NSAlert()
         alert.messageText = "Push to GitHub"
-        let shown = changes.prefix(12).map { $0.trimmingCharacters(in: .whitespaces) }
-        var list = shown.joined(separator: "\n")
-        if changes.count > shown.count { list += "\n…and \(changes.count - shown.count) more" }
-        alert.informativeText = "\(changes.count) changed file\(changes.count == 1 ? "" : "s"):\n\(list)\n\nCommit message:"
+        alert.informativeText = describe(changes) + "\n\nCommit message:"
         alert.addButton(withTitle: "Push")
         alert.addButton(withTitle: "Cancel")
 
@@ -24,6 +21,23 @@ enum Dialogs {
         guard alert.runModal() == .alertFirstButtonReturn else { return nil }
         let message = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         return message.isEmpty ? defaultMessage : message
+    }
+
+    /// Shows what `Operations.status()` found.
+    static func showStatus(repo: String, summary: String, changes: [String]) {
+        NSApp.activate(ignoringOtherApps: true)
+        let alert = NSAlert()
+        alert.messageText = "Status of \(repo)"
+        alert.informativeText = changes.isEmpty ? summary : summary + "\n\n" + describe(changes)
+        alert.runModal()
+    }
+
+    /// A count of the changed files followed by the first few of them.
+    private static func describe(_ changes: [String]) -> String {
+        let shown = changes.prefix(12).map { $0.trimmingCharacters(in: .whitespaces) }
+        var list = shown.joined(separator: "\n")
+        if changes.count > shown.count { list += "\n…and \(changes.count - shown.count) more" }
+        return "\(changes.count) changed file\(changes.count == 1 ? "" : "s"):\n\(list)"
     }
 
     private static var defaultMessage: String {

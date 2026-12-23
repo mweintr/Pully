@@ -33,10 +33,16 @@ struct MenuContent: View {
 
         Divider()
 
-        Button("Pull") { state.pull() }
+        Button { state.checkStatus() } label: { Label("Status…", systemImage: "list.bullet.rectangle") }
+            .labelStyle(.titleAndIcon)
+            .keyboardShortcut("s")
+            .disabled(state.isBusy || !isConfigured)
+        Button { state.pull() } label: { Label("Pull", systemImage: "arrow.down.circle") }
+            .labelStyle(.titleAndIcon)
             .keyboardShortcut("l")
             .disabled(state.isBusy || !isConfigured)
-        Button("Push…") { state.push() }
+        Button { state.push() } label: { Label("Push…", systemImage: "arrow.up.circle") }
+            .labelStyle(.titleAndIcon)
             .keyboardShortcut("p")
             .disabled(state.isBusy || !isConfigured)
 

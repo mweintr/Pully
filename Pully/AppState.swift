@@ -16,7 +16,12 @@ final class AppState: ObservableObject {
         perform("Pushing…") { try await Operations.push() }
     }
 
-    private func perform(_ label: String, _ work: @escaping () async throws -> String?) {
+    func checkStatus() {
+        // The result appears in its own dialog, so a notification would only repeat it.
+        perform("Checking status…", notify: false) { try await Operations.status() }
+    }
+
+    private func perform(_ label: String, notify: Bool = true, _ work: @escaping () async throws -> String?) {
         guard !isBusy else { return }
         isBusy = true
         status = label
@@ -24,7 +29,7 @@ final class AppState: ObservableObject {
             do {
                 if let summary = try await work() {
                     status = summary
-                    Notifier.post(summary)
+                    if notify { Notifier.post(summary) }
                 } else {
                     status = nil   // cancelled
                 }
